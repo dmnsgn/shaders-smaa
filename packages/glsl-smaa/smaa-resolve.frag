@@ -75,7 +75,7 @@ void main() {
   #if SMAA_REPROJECTION
     // Velocity is assumed to be calculated for motion blur, so we need to
     // inverse it for reprojection:
-    vec2 velocity = -SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, vTexCoord0)); // PointSampler
+    vec2 velocity = -(SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, vTexCoord0))); // PointSampler
 
     // Fetch current pixel:
     vec4 current = SMAACompressColor(texture2D(uCurrentColorTexture, vTexCoord0)); // PointSampler

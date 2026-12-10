@@ -96,8 +96,8 @@ void main() {
 
     #if SMAA_REPROJECTION
       // Antialias velocity for proper reprojection in a later stage:
-      vec2 velocity = blendingWeight.x * SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, blendingCoord.xy));
-      velocity += blendingWeight.y * SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, blendingCoord.zw));
+      vec2 velocity = blendingWeight.x * (SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, blendingCoord.xy)));
+      velocity += blendingWeight.y * (SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, blendingCoord.zw)));
 
       // Pack velocity into the alpha channel:
       color.a = sqrt(5.0 * length(velocity));
