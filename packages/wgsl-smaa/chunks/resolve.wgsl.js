@@ -1,7 +1,7 @@
 export default /* wgsl */ `// SMAA temporal resolve (optional pass): blends the current frame with the
 // previous one for the 2x temporal modes. Takes textures as parameters and
-// declares no bindings. Requires smaaDecodeVelocity(), eg. from the velocity
-// chunk.
+// declares no bindings. Requires the hdr chunk, and smaaDecodeVelocity(), eg.
+// from the velocity chunk.
 
 // Range: [0, 80]. The higher, the sooner a moving pixel stops blending with
 // its history.
@@ -13,9 +13,9 @@ fn smaaResolve(
   colorSampler: sampler,
   texCoord: vec2f
 ) -> vec4f {
-  let current = textureSampleLevel(currentColorTex, colorSampler, texCoord, 0.0);
-  let previous = textureSampleLevel(previousColorTex, colorSampler, texCoord, 0.0);
-  return mix(current, previous, 0.5);
+  let current = smaaCompressColor(textureSampleLevel(currentColorTex, colorSampler, texCoord, 0.0));
+  let previous = smaaCompressColor(textureSampleLevel(previousColorTex, colorSampler, texCoord, 0.0));
+  return smaaExpandColor(mix(current, previous, 0.5));
 }
 
 // Expects the current color's alpha written by
@@ -32,13 +32,13 @@ fn smaaResolveReprojection(
   // for reprojection
   let velocity = -smaaDecodeVelocity(textureSampleLevel(velocityTex, velocitySampler, texCoord, 0.0));
 
-  let current = textureSampleLevel(currentColorTex, colorSampler, texCoord, 0.0);
-  let previous = textureSampleLevel(previousColorTex, colorSampler, texCoord + velocity, 0.0);
+  let current = smaaCompressColor(textureSampleLevel(currentColorTex, colorSampler, texCoord, 0.0));
+  let previous = smaaCompressColor(textureSampleLevel(previousColorTex, colorSampler, texCoord + velocity, 0.0));
 
   // Attenuate the previous pixel if the velocity is different
   let delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
   let weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
 
-  return mix(current, previous, weight);
+  return smaaExpandColor(mix(current, previous, weight));
 }
 `;

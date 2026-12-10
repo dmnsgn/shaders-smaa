@@ -1,3 +1,5 @@
+import hdr from "./hdr.glsl.js";
+
 export default /* glsl */ `precision highp float;
 
 #ifndef SMAA_REPROJECTION
@@ -26,6 +28,8 @@ uniform vec2 uTexelSize;
 
 varying vec2 vTexCoord0;
 varying vec4 vOffset;
+
+${hdr}
 
 /**
  * Conditional move:
@@ -72,10 +76,23 @@ void main() {
     // Calculate the texture coordinates:
     vec4 blendingCoord = mad(blendingOffset, vec4(uTexelSize, -uTexelSize), vTexCoord0.xyxy);
 
-    // We exploit bilinear filtering to mix current pixel with the chosen
-    // neighbor:
-    color = blendingWeight.x * texture2D(uColorTexture, blendingCoord.xy); // LinearSampler
-    color += blendingWeight.y * texture2D(uColorTexture, blendingCoord.zw); // LinearSampler
+    #ifdef SMAA_HDR_INPUT
+      // Bilinear filtering would mix HDR colors before they are compressed. Each
+      // tap only mixes the pixel with one neighbor, so three texel fetches
+      // replace it:
+      vec2 direction = h ? vec2(uTexelSize.x, 0.0) : vec2(0.0, uTexelSize.y);
+      vec2 neighborWeight = blendingWeight * (h ? blendingOffset.xz : blendingOffset.yw);
+
+      color = (1.0 - neighborWeight.x - neighborWeight.y) * SMAACompressColor(texture2D(uColorTexture, vTexCoord0));
+      color += neighborWeight.x * SMAACompressColor(texture2D(uColorTexture, vTexCoord0 + direction));
+      color += neighborWeight.y * SMAACompressColor(texture2D(uColorTexture, vTexCoord0 - direction));
+      color = SMAAExpandColor(color);
+    #else
+      // We exploit bilinear filtering to mix current pixel with the chosen
+      // neighbor:
+      color = blendingWeight.x * texture2D(uColorTexture, blendingCoord.xy); // LinearSampler
+      color += blendingWeight.y * texture2D(uColorTexture, blendingCoord.zw); // LinearSampler
+    #endif
 
     #if SMAA_REPROJECTION
       // Antialias velocity for proper reprojection in a later stage:

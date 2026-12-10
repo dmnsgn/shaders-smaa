@@ -1,7 +1,7 @@
 export default /* wgsl */ `// SMAA pass 3: neighborhood blending. Mixes each pixel with the neighbor its
 // blending weights point at, exploiting bilinear filtering to do it in one tap
 // per direction. Takes textures as parameters and declares no bindings.
-// Requires smaaDecodeVelocity(), eg. from the velocity chunk.
+// Requires the hdr chunk, and smaaDecodeVelocity(), eg. from the velocity chunk.
 
 // Coordinates of the right and top neighbors' weights. Affine in texCoord, so
 // they can be computed in the vertex stage and interpolated.
@@ -49,11 +49,37 @@ fn smaaNeighborhoodBlendingTaps(
   );
 }
 
+// Bilinear filtering would mix HDR colors before they are compressed. Each tap
+// only mixes the pixel with one neighbor, so three loads replace it.
+fn smaaNeighborhoodBlendingSampleHdr(tex: texture_2d<f32>, taps: SmaaBlendingTaps) -> vec4f {
+  let size = vec2f(textureDimensions(tex));
+  let last = vec2i(size) - 1;
+
+  // The taps sit on either side of the pixel along one axis. Their weights are
+  // proportional to their distances, and a neighbor's share of its tap is that
+  // distance in pixels.
+  let span = taps.coords.xy - taps.coords.zw;
+  let direction = vec2i(sign(span));
+  let pixel = vec2i(mix(taps.coords.zw, taps.coords.xy, taps.weights.y) * size);
+  let neighborWeights = taps.weights * taps.weights * dot(span, size);
+
+  return smaaExpandColor(
+    (1.0 - neighborWeights.x - neighborWeights.y) * smaaCompressColor(textureLoad(tex, pixel, 0)) +
+    neighborWeights.x * smaaCompressColor(textureLoad(tex, min(pixel + direction, last), 0)) +
+    neighborWeights.y * smaaCompressColor(textureLoad(tex, max(pixel - direction, vec2i(0)), 0))
+  );
+}
+
 fn smaaNeighborhoodBlendingSample(
   tex: texture_2d<f32>,
   texSampler: sampler,
   taps: SmaaBlendingTaps
 ) -> vec4f {
+  // Without any blending weight, both taps are the pixel: nothing to mix
+  if (SMAA_HDR_INPUT && any(taps.coords.xy != taps.coords.zw)) {
+    return smaaNeighborhoodBlendingSampleHdr(tex, taps);
+  }
+
   // Bilinear filtering mixes the current pixel with the chosen neighbor
   var color = taps.weights.x * textureSampleLevel(tex, texSampler, taps.coords.xy, 0.0);
   if (taps.weights.y > 0.0) {

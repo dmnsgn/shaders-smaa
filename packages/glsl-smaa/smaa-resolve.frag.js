@@ -1,3 +1,5 @@
+import hdr from "./hdr.glsl.js";
+
 export default /* glsl */ `precision highp float;
 
 #ifndef SMAA_REPROJECTION
@@ -27,6 +29,8 @@ uniform sampler2D uPreviousColorTexture;
 
 varying vec2 vTexCoord0;
 
+${hdr}
+
 void main() {
   #if SMAA_REPROJECTION
     // Velocity is assumed to be calculated for motion blur, so we need to
@@ -34,22 +38,22 @@ void main() {
     vec2 velocity = -SMAA_DECODE_VELOCITY(texture2D(uVelocityTexture, vTexCoord0)); // PointSampler
 
     // Fetch current pixel:
-    vec4 current = texture2D(uCurrentColorTexture, vTexCoord0); // PointSampler
+    vec4 current = SMAACompressColor(texture2D(uCurrentColorTexture, vTexCoord0)); // PointSampler
 
     // Reproject current coordinates and fetch previous pixel:
-    vec4 previous = texture2D(uPreviousColorTexture, vTexCoord0 + velocity); // PointSampler
+    vec4 previous = SMAACompressColor(texture2D(uPreviousColorTexture, vTexCoord0 + velocity)); // PointSampler
 
     // Attenuate the previous pixel if the velocity is different:
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * clamp(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE, 0.0, 1.0);
 
     // Blend the pixels according to the calculated weight:
-    gl_FragColor = mix(current, previous, weight);
+    gl_FragColor = SMAAExpandColor(mix(current, previous, weight));
   #else
     // Just blend the pixels:
-    vec4 current = texture2D(uCurrentColorTexture, vTexCoord0); // PointSampler
-    vec4 previous = texture2D(uPreviousColorTexture, vTexCoord0); // PointSampler
-    gl_FragColor = mix(current, previous, 0.5);
+    vec4 current = SMAACompressColor(texture2D(uCurrentColorTexture, vTexCoord0)); // PointSampler
+    vec4 previous = SMAACompressColor(texture2D(uPreviousColorTexture, vTexCoord0)); // PointSampler
+    gl_FragColor = SMAAExpandColor(mix(current, previous, 0.5));
   #endif
 }
 `;

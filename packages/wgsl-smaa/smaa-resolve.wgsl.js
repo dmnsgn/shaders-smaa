@@ -1,8 +1,10 @@
 import resolve from "./chunks/resolve.wgsl.js";
+import hdr from "./chunks/hdr.wgsl.js";
 import velocity from "./chunks/velocity.wgsl.js";
 import { vertex } from "./pass.js";
 
-export default /* wgsl */ `${velocity}
+export default /* wgsl */ `${hdr}
+${velocity}
 ${resolve}
 ${vertex}
 @group(0) @binding(0) var uPointSampler: sampler;

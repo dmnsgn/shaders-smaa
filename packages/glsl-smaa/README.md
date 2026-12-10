@@ -192,12 +192,14 @@ Defines:
 ```glsl
 #define SMAA_REPROJECTION 0
 #define SMAA_DECODE_VELOCITY(sample) sample.rg
+#define SMAA_HDR_INPUT
 ```
 
 | Name                     | Default   | Description                                                                                      |
 | ------------------------ | --------- | ------------------------------------------------------------------------------------------------ |
 | **SMAA_REPROJECTION**    | 0         | Packs the antialiased velocity into the output alpha, for the temporal resolve.                  |
 | **SMAA_DECODE_VELOCITY** | sample.rg | Decodes the velocity texture. Velocity is in texture coordinates, from previous to current frame. |
+| **SMAA_HDR_INPUT**       | undefined | Define it when colors go above 1. See [HDR input](#hdr-input).                                   |
 
 Uniforms:
 
@@ -214,7 +216,7 @@ Uniforms:
 
 Optional temporal resolve pass, blending the current and previous frames.
 
-Defines: `SMAA_REPROJECTION`, `SMAA_DECODE_VELOCITY` as above, and `SMAA_REPROJECTION_WEIGHT_SCALE` (30.0 [0, 80]): the higher, the sooner a moving pixel stops blending with its history.
+Defines: `SMAA_REPROJECTION`, `SMAA_DECODE_VELOCITY`, `SMAA_HDR_INPUT` as above, and `SMAA_REPROJECTION_WEIGHT_SCALE` (30.0 [0, 80]): the higher, the sooner a moving pixel stops blending with its history.
 
 | Name                      | Type      | Description                                         |
 | ------------------------- | --------- | --------------------------------------------------- |
@@ -223,6 +225,12 @@ Defines: `SMAA_REPROJECTION`, `SMAA_DECODE_VELOCITY` as above, and `SMAA_REPROJE
 | **uVelocityTexture**      | sampler2D | The velocity framebuffer. `SMAA_REPROJECTION` only. |
 
 ---
+
+## HDR input
+
+A value far above 1 dominates the mix and leaves the edge jagged. `SMAA_HDR_INPUT` compresses colors before mixing them and expands the result, in the blend and resolve passes. It is an addition to the reference. Colors up to 1 are mixed as they are without it, and blended pixels take three texture fetches instead of two.
+
+Edge detection has no HDR mode: its thresholds are tuned for tone mapped, gamma-encoded colors. Values above 1 still work, but a highlight can hide fainter edges next to it.
 
 ## Temporal supersampling (T2x)
 

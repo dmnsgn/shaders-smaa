@@ -1,3 +1,48 @@
+// HDR support for the blend and resolve chunks, an addition to the reference: a
+// value far above 1 dominates the mix and leaves the edge jagged, unless colors
+// are compressed before mixing and expanded after.
+//
+// Based on "Tone Mapping", Brian Karis (tone map, average, then invert):
+// https://graphicrants.blogspot.com/2013/12/tone-mapping.html
+// and "Optimized Reversible Tonemapper for Resolve", Timothy Lottes (scale by the
+// largest channel, so the weight doesn't depend on hue):
+// https://gpuopen.com/learn/optimized-reversible-tonemapper-for-resolve/
+// Modified to only apply the x / (1 + x) curve to the part above 1.
+
+// Set it when colors go above 1.
+override SMAA_HDR_INPUT: bool = false;
+
+// Largest finite rgba16float value.
+const SMAA_HDR_MAX: f32 = 65504.0;
+
+// Identity up to 1, so SDR colors mix as they do without it, and tends to 2
+// above. Scales by the largest channel to keep hue. Alpha is left as is: it can
+// hold the packed velocity.
+fn smaaCompressColor(color: vec4f) -> vec4f {
+  if (!SMAA_HDR_INPUT) {
+    return color;
+  }
+  // An infinite channel would turn into NaN
+  let rgb = min(color.rgb, vec3f(SMAA_HDR_MAX));
+  let peak = max(rgb.r, max(rgb.g, rgb.b));
+  if (peak <= 1.0) {
+    return color;
+  }
+  return vec4f(rgb * ((2.0 - 1.0 / peak) / peak), color.a);
+}
+
+// Inverse of smaaCompressColor().
+fn smaaExpandColor(color: vec4f) -> vec4f {
+  if (!SMAA_HDR_INPUT) {
+    return color;
+  }
+  let peak = max(color.r, max(color.g, color.b));
+  if (peak <= 1.0) {
+    return color;
+  }
+  return vec4f(color.rgb / (peak * max(2.0 - peak, 1.0 / SMAA_HDR_MAX)), color.a);
+}
+
 // Default velocity decoding for the blend and resolve chunks: velocity stored
 // in the red and green channels, in texture coordinates, pointing from the
 // previous frame to the current one. Replace it with your own
@@ -9,7 +54,7 @@ fn smaaDecodeVelocity(sample: vec4f) -> vec2f {
 // SMAA pass 3: neighborhood blending. Mixes each pixel with the neighbor its
 // blending weights point at, exploiting bilinear filtering to do it in one tap
 // per direction. Takes textures as parameters and declares no bindings.
-// Requires smaaDecodeVelocity(), eg. from the velocity chunk.
+// Requires the hdr chunk, and smaaDecodeVelocity(), eg. from the velocity chunk.
 
 // Coordinates of the right and top neighbors' weights. Affine in texCoord, so
 // they can be computed in the vertex stage and interpolated.
@@ -57,11 +102,37 @@ fn smaaNeighborhoodBlendingTaps(
   );
 }
 
+// Bilinear filtering would mix HDR colors before they are compressed. Each tap
+// only mixes the pixel with one neighbor, so three loads replace it.
+fn smaaNeighborhoodBlendingSampleHdr(tex: texture_2d<f32>, taps: SmaaBlendingTaps) -> vec4f {
+  let size = vec2f(textureDimensions(tex));
+  let last = vec2i(size) - 1;
+
+  // The taps sit on either side of the pixel along one axis. Their weights are
+  // proportional to their distances, and a neighbor's share of its tap is that
+  // distance in pixels.
+  let span = taps.coords.xy - taps.coords.zw;
+  let direction = vec2i(sign(span));
+  let pixel = vec2i(mix(taps.coords.zw, taps.coords.xy, taps.weights.y) * size);
+  let neighborWeights = taps.weights * taps.weights * dot(span, size);
+
+  return smaaExpandColor(
+    (1.0 - neighborWeights.x - neighborWeights.y) * smaaCompressColor(textureLoad(tex, pixel, 0)) +
+    neighborWeights.x * smaaCompressColor(textureLoad(tex, min(pixel + direction, last), 0)) +
+    neighborWeights.y * smaaCompressColor(textureLoad(tex, max(pixel - direction, vec2i(0)), 0))
+  );
+}
+
 fn smaaNeighborhoodBlendingSample(
   tex: texture_2d<f32>,
   texSampler: sampler,
   taps: SmaaBlendingTaps
 ) -> vec4f {
+  // Without any blending weight, both taps are the pixel: nothing to mix
+  if (SMAA_HDR_INPUT && any(taps.coords.xy != taps.coords.zw)) {
+    return smaaNeighborhoodBlendingSampleHdr(tex, taps);
+  }
+
   // Bilinear filtering mixes the current pixel with the chosen neighbor
   var color = taps.weights.x * textureSampleLevel(tex, texSampler, taps.coords.xy, 0.0);
   if (taps.weights.y > 0.0) {

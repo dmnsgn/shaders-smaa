@@ -65,6 +65,12 @@ test("GLSL compiles", async (t) => {
   const presets = ["LOW", "MEDIUM", "HIGH", "ULTRA"].map(
     (preset) => `#define SMAA_PRESET_${preset}`,
   );
+  const mixing = [
+    "",
+    "#define SMAA_REPROJECTION 1",
+    "#define SMAA_HDR_INPUT",
+    "#define SMAA_REPROJECTION 1\n#define SMAA_HDR_INPUT",
+  ];
   const passes = {
     edges: [
       "#define SMAA_EDGES_DEPTH",
@@ -79,8 +85,8 @@ test("GLSL compiles", async (t) => {
       ...presets,
       "#define SMAA_MAX_SEARCH_STEPS 8\n#define SMAA_MAX_SEARCH_STEPS_DIAG 16",
     ],
-    blend: ["", "#define SMAA_REPROJECTION 1"],
-    resolve: ["", "#define SMAA_REPROJECTION 1"],
+    blend: mixing,
+    resolve: mixing,
   };
 
   const dir = mkdtempSync(join(tmpdir(), "glsl-smaa-"));

@@ -50,9 +50,9 @@
     "primitive-geometry": "^3.0.0",
     "tweakpane": "^4.0.5"
   },
-  "packageManager": "npm@10.5.1",
+  "packageManager": "npm@11.12.1",
   "engines": {
-    "node": ">=22.0.0",
-    "snowdev": ">=3.0.0-alpha.3"
+    "node": ">=26.0.0",
+    "snowdev": ">=3.0.0-alpha.6"
   }
 }

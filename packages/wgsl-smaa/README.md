@@ -142,6 +142,10 @@ Each module also ships as a plain file (eg. `wgsl-smaa/smaa-edges-luma.wgsl`, `w
 
 The reprojection variant packs the antialiased velocity into the output alpha, for the temporal resolve. Velocity is read from the red and green channels, in texture coordinates, from the previous to the current frame (see [Velocity](#velocity) to change that).
 
+| Override           | Default | Description                                                   |
+| ------------------ | ------- | ------------------------------------------------------------- |
+| **SMAA_HDR_INPUT** | false   | Set it when colors go above 1. See [HDR input](#hdr-input). |
+
 ### Temporal resolve
 
 | Export                      | File                             | Bindings                                                                               |
@@ -152,6 +156,13 @@ The reprojection variant packs the antialiased velocity into the output alpha, f
 | Override                           | Default [Range] | Description                                                              |
 | ---------------------------------- | --------------- | ------------------------------------------------------------------------ |
 | **SMAA_REPROJECTION_WEIGHT_SCALE** | 30.0 [0, 80]    | The higher, the sooner a moving pixel stops blending with its history. |
+| **SMAA_HDR_INPUT**                 | false           | Same as for the blend pass.                                              |
+
+## HDR input
+
+A value far above 1 dominates the mix and leaves the edge jagged. `SMAA_HDR_INPUT` compresses colors before mixing them and expands the result, in the blend and resolve passes. It is an addition to the reference. Colors up to 1 are mixed as they are without it, and blended pixels take three texel loads instead of up to two bilinear samples.
+
+Edge detection has no HDR mode: its thresholds are tuned for tone mapped, gamma-encoded colors. Values above 1 still work, but a highlight can hide fainter edges next to it.
 
 ## Chunks
 
@@ -173,6 +184,10 @@ fn smaaDecodeVelocity(sample: vec4f) -> vec2f {
   return -sample.rg; // Stored from the current frame to the previous one
 }
 ```
+
+### HDR
+
+The blend and resolve chunks require `chunks.hdr`, which declares `SMAA_HDR_INPUT` and the curve it applies. The pass modules include it.
 
 ### Offsets
 

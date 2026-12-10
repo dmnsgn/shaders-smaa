@@ -1,9 +1,10 @@
 // Validates every *.wgsl.js module string against a real WGSL implementation.
 // Run via `npm test`; needs deno on PATH for its WebGPU (naga) support.
 // Chunks declare no bindings, so each one compiles standalone, alongside the
-// default smaaDecodeVelocity() for those requiring it. Pass modules also go
-// through render pipeline creation, which is where override constants are
-// resolved: once with defaults, then with every preset.
+// hdr and default velocity chunks for those requiring them, and all of them
+// compile together. Pass modules also go through render pipeline creation, which
+// is where override constants are resolved: once with defaults, then with every
+// preset, or with HDR input.
 import { packageUrl, shaders } from "../scripts/packages.js";
 
 const dirUrl = packageUrl("wgsl");
@@ -55,17 +56,35 @@ const pipeline = (module, constants) =>
     },
   });
 
+const HDR_CONSTANTS = { SMAA_HDR_INPUT: 1 };
+const VARIANTS = { blend: [HDR_CONSTANTS], resolve: [HDR_CONSTANTS] };
+
 let failed = 0;
+
+const report = (name, errors) => {
+  if (errors.length) {
+    failed++;
+    console.error(`✘ ${name}`);
+    for (const error of errors) console.error(`  ${error}`);
+  } else {
+    console.log(`✔ ${name}`);
+  }
+};
 
 for (const file of shaders("wgsl")) {
   const { default: source } = await import(new URL(`${file}.js`, dirUrl).href);
-  const requiresVelocity =
-    source.includes("smaaDecodeVelocity(") &&
-    !source.includes("fn smaaDecodeVelocity(");
-  const code = requiresVelocity ? `${chunks.velocity}${source}` : source;
+  const isMissing = (name) =>
+    source.includes(`${name}(`) && !source.includes(`fn ${name}(`);
+  const code = [
+    isMissing("smaaCompressColor") ? chunks.hdr : "",
+    isMissing("smaaDecodeVelocity") ? chunks.velocity : "",
+    source,
+  ].join("");
 
-  const module = device.createShaderModule({ code });
-  const errors = await validate(() => module);
+  let module;
+  const errors = await validate(
+    () => (module = device.createShaderModule({ code })),
+  );
 
   if (!errors.length && /(^|\/)smaa-/.test(file)) {
     const pass = file.match(/smaa-(\w+)/)[1];
@@ -74,19 +93,21 @@ for (const file of shaders("wgsl")) {
       ...Object.values(PRESETS)
         .map((preset) => preset[pass])
         .filter(Boolean),
+      ...(VARIANTS[pass] ?? []),
     ];
     for (const constants of variants) {
       errors.push(...(await validate(() => pipeline(module, constants))));
     }
   }
 
-  if (errors.length) {
-    failed++;
-    console.error(`✘ ${file}`);
-    for (const error of errors) console.error(`  ${error}`);
-  } else {
-    console.log(`✔ ${file}`);
-  }
+  report(file, errors);
 }
+
+report(
+  "all chunks together",
+  await validate(() =>
+    device.createShaderModule({ code: Object.values(chunks).join("\n") }),
+  ),
+);
 
 Deno.exit(failed);

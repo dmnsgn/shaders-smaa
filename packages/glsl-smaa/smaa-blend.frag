@@ -28,6 +28,50 @@ varying vec2 vTexCoord0;
 varying vec4 vOffset;
 
 /**
+ * HDR support for the blend and resolve passes, an addition to the reference: a
+ * value far above 1 dominates the mix and leaves the edge jagged, unless colors
+ * are compressed before mixing and expanded after. Define SMAA_HDR_INPUT when
+ * colors go above 1.
+ *
+ * Based on "Tone Mapping", Brian Karis (tone map, average, then invert):
+ * https://graphicrants.blogspot.com/2013/12/tone-mapping.html
+ * and "Optimized Reversible Tonemapper for Resolve", Timothy Lottes (scale by the
+ * largest channel, so the weight doesn't depend on hue):
+ * https://gpuopen.com/learn/optimized-reversible-tonemapper-for-resolve/
+ * Modified to only apply the x / (1 + x) curve to the part above 1.
+ */
+
+// Largest finite half float value.
+#define SMAA_HDR_MAX 65504.0
+
+/**
+ * Identity up to 1, so SDR colors mix as they do without it, and tends to 2
+ * above. Scales by the largest channel to keep hue. Alpha is left as is: it can
+ * hold the packed velocity.
+ */
+vec4 SMAACompressColor(vec4 color) {
+  #ifdef SMAA_HDR_INPUT
+    // An infinite channel would turn into NaN
+    vec3 rgb = min(color.rgb, vec3(SMAA_HDR_MAX));
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    if (peak > 1.0) color.rgb = rgb * ((2.0 - 1.0 / peak) / peak);
+  #endif
+  return color;
+}
+
+/**
+ * Inverse of SMAACompressColor.
+ */
+vec4 SMAAExpandColor(vec4 color) {
+  #ifdef SMAA_HDR_INPUT
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak > 1.0) color.rgb /= peak * max(2.0 - peak, 1.0 / SMAA_HDR_MAX);
+  #endif
+  return color;
+}
+
+
+/**
  * Conditional move:
  */
 void SMAAMovc(bvec2 cond, inout vec2 variable, vec2 value) {
@@ -72,10 +116,23 @@ void main() {
     // Calculate the texture coordinates:
     vec4 blendingCoord = mad(blendingOffset, vec4(uTexelSize, -uTexelSize), vTexCoord0.xyxy);
 
-    // We exploit bilinear filtering to mix current pixel with the chosen
-    // neighbor:
-    color = blendingWeight.x * texture2D(uColorTexture, blendingCoord.xy); // LinearSampler
-    color += blendingWeight.y * texture2D(uColorTexture, blendingCoord.zw); // LinearSampler
+    #ifdef SMAA_HDR_INPUT
+      // Bilinear filtering would mix HDR colors before they are compressed. Each
+      // tap only mixes the pixel with one neighbor, so three texel fetches
+      // replace it:
+      vec2 direction = h ? vec2(uTexelSize.x, 0.0) : vec2(0.0, uTexelSize.y);
+      vec2 neighborWeight = blendingWeight * (h ? blendingOffset.xz : blendingOffset.yw);
+
+      color = (1.0 - neighborWeight.x - neighborWeight.y) * SMAACompressColor(texture2D(uColorTexture, vTexCoord0));
+      color += neighborWeight.x * SMAACompressColor(texture2D(uColorTexture, vTexCoord0 + direction));
+      color += neighborWeight.y * SMAACompressColor(texture2D(uColorTexture, vTexCoord0 - direction));
+      color = SMAAExpandColor(color);
+    #else
+      // We exploit bilinear filtering to mix current pixel with the chosen
+      // neighbor:
+      color = blendingWeight.x * texture2D(uColorTexture, blendingCoord.xy); // LinearSampler
+      color += blendingWeight.y * texture2D(uColorTexture, blendingCoord.zw); // LinearSampler
+    #endif
 
     #if SMAA_REPROJECTION
       // Antialias velocity for proper reprojection in a later stage:
