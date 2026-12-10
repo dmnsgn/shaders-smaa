@@ -1,6 +1,6 @@
 {
   "name": "wgsl-smaa",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "SMAA (Enhanced Subpixel Morphological Antialiasing) post-processing for WebGPU, as ES module strings and WGSL files.",
   "keywords": [
     "wgsl",
