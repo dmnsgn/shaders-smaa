@@ -1,6 +1,6 @@
 {
   "name": "glsl-smaa",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "SMAA (Enhanced Subpixel Morphological Antialiasing) post-processing for WebGL, as ES module strings and GLSL files.",
   "keywords": [
     "glsl",
